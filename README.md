@@ -1,10 +1,10 @@
-# 蓝小板独立白板（SideDock Whiteboard）
+# lan-xiaoban · 蓝小板独立白板
 
 蓝小板生态的独立白板：一个只做白板的独立 WPF 程序，与正式蓝小板数据、设置、开机自启动、更新通道完全隔离。支持**绿色免安装版**和独立安装版。
 
 ## 下载
 
-到 [Releases](https://github.com/LHblbsl/SideDock-Whiteboard/releases/latest) 下载：
+到 [Releases](https://github.com/LHblbsl/lan-xiaoban/releases/latest) 下载：
 
 - **绿色版**：`SideDockWhiteboard-Portable-*.zip` — 解压到任意目录，双击 `SideDockWhiteboard.exe`。首次启动会询问是否开机自启、是否关联 `.lan`，并选择进入新手引导或直接进白板。作品/设置/WebView2 数据都在同目录 `Data`，整个文件夹可搬走。
 - **安装版**：`SideDockWhiteboardSetup-*.exe` — 默认安装到 `C:\Program Files\SideDockWhiteboard`，可选安装位置，支持 `.lan` 文件关联、卸载与独立更新。
@@ -44,7 +44,7 @@ VoiceAssistant/
   SideDock/                         # 现有主程序源码
   SideDock.Feature.Board/           # 现有白板功能源码
   Shared/                           # 现有共享源码
-  SideDock-Whiteboard/              # 本仓库
+  lan-xiaoban/                      # 本仓库
 ```
 
 在 Windows PowerShell 5.1/7 执行（需 .NET SDK 9；建议 PowerShell 5.1 能正常读取带 BOM 的脚本）：
