@@ -1,0 +1,97 @@
+<Window x:Class="SideDock.Whiteboard.Standalone.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="主设置 · 蓝小板独立白板" Width="780" Height="800" MinWidth="700" MinHeight="640"
+        WindowStartupLocation="CenterScreen" Topmost="True" Background="{StaticResource AppBg}"
+        FontFamily="Microsoft YaHei UI">
+  <Grid Margin="32,26,32,26">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <Grid Grid.Row="0" Margin="0,0,0,16">
+      <StackPanel>
+        <TextBlock Text="蓝小板 · 独立白板" FontSize="25" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+        <TextBlock Text="白板自己的设置、更新和反馈，全部与正式蓝小板分开" Foreground="{StaticResource Muted}" Margin="0,5,0,0"/>
+      </StackPanel>
+      <Button Content="关闭" HorizontalAlignment="Right" VerticalAlignment="Top" Click="Close_Click"/>
+    </Grid>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="0,0,10,0">
+        <Border Background="#FFF6ED" BorderBrush="#F6D7BE" BorderThickness="1" CornerRadius="11" Padding="15,12">
+          <TextBlock TextWrapping="Wrap" Foreground="#8A4A20">
+            <Run FontWeight="SemiBold">当前版本为蓝小板生态独立白板。</Run><Run>
+数据、设置、开机自启动和更新都与正式蓝小板不互通，也不会共享白板内容。</Run>
+          </TextBlock>
+        </Border>
+
+        <TextBlock Text="常规" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="2,20,0,8"/>
+        <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="18,12">
+          <StackPanel>
+            <CheckBox x:Name="AutoStartChk" Content="开机自动启动独立白板" Click="AutoStart_Click"/>
+            <CheckBox x:Name="AutoUpdateChk" Content="启动后自动检查独立更新通道" Click="AutoUpdate_Click"/>
+            <CheckBox x:Name="LanAssocChk" Content="把 .lan 白板文件关联到本程序（双击直接打开）" Click="LanAssoc_Click"/>
+            <TextBlock Text="开机启动只使用本程序自己的启动项，不会影响正式蓝小板。" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,3,0,0"/>
+          </StackPanel>
+        </Border>
+
+        <TextBlock Text="白板左下角悬浮工具条" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="2,20,0,8"/>
+        <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="18,14">
+          <StackPanel>
+            <Grid>
+              <TextBlock Text="大小" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+              <TextBlock x:Name="ScaleValueText" HorizontalAlignment="Right" Foreground="{StaticResource Muted}"/>
+            </Grid>
+            <Slider x:Name="ScaleSlider" Minimum="0.6" Maximum="2.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                    Margin="0,6,0,0" ValueChanged="ScaleSlider_ValueChanged"/>
+            <Grid Margin="0,14,0,0">
+              <TextBlock Text="透明度" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+              <TextBlock x:Name="OpacityValueText" HorizontalAlignment="Right" Foreground="{StaticResource Muted}"/>
+            </Grid>
+            <Slider x:Name="OpacitySlider" Minimum="0.25" Maximum="1.0" TickFrequency="0.01" IsSnapToTickEnabled="True"
+                    Margin="0,6,0,0" ValueChanged="OpacitySlider_ValueChanged"/>
+            <TextBlock Text="改动会立即应用到悬浮工具条，下次启动仍会保留。独立版不会显示视频展台按钮。"
+                       Foreground="{StaticResource Muted}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+
+        <TextBlock Text="反馈、回复与社区" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="2,20,0,8"/>
+        <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="18,14">
+          <StackPanel>
+            <TextBlock Text="反馈支持粘贴截图、添加图片和录音；社区公告和回复会同步显示。" Foreground="{StaticResource Muted}" FontSize="12.5" TextWrapping="Wrap"/>
+            <TextBlock x:Name="FingerprintText" Margin="0,9,0,7" FontFamily="Consolas" Foreground="{StaticResource Ink}"/>
+            <StackPanel Orientation="Horizontal">
+              <Button Content="用户反馈" Style="{StaticResource Primary}" Click="Feedback_Click"/>
+              <Button Content="白板社区" Click="Community_Click"/>
+              <Button Content="复制设备指纹码" Click="CopyFingerprint_Click"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <TextBlock Text="独立更新通道" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="2,20,0,8"/>
+        <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="18,14">
+          <StackPanel>
+            <TextBlock x:Name="VersionText" Foreground="{StaticResource Ink}"/>
+            <TextBlock x:Name="UpdateStatusText" Foreground="{StaticResource Muted}" FontSize="12.5" Margin="0,5,0,9" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="CheckUpdateBtn" Content="检查更新" Click="CheckUpdate_Click"/>
+              <Button x:Name="InstallUpdateBtn" Content="下载并安装更新" Style="{StaticResource Primary}" Visibility="Collapsed" Click="InstallUpdate_Click"/>
+            </StackPanel>
+            <ProgressBar x:Name="UpdateProgress" Height="5" Minimum="0" Maximum="100" Visibility="Collapsed" Foreground="{StaticResource Accent}" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+
+        <TextBlock Text="恢复与卸载" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="2,20,0,8"/>
+        <Border Background="White" BorderBrush="#F0D5D7" BorderThickness="1" CornerRadius="12" Padding="18,14">
+          <StackPanel>
+            <TextBlock Text="恢复白板出厂设置会清除本机全部白板页面、笔迹、设置、登录身份缓存和待发反馈，且无法撤销。"
+                       Foreground="{StaticResource Muted}" FontSize="12.5" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+              <Button Content="清除白板的所有设置及数据（恢复出厂）" Style="{StaticResource Danger}" Click="FactoryReset_Click"/>
+              <Button x:Name="UninstallBtn" Content="卸载本程序" Style="{StaticResource Danger}" Click="Uninstall_Click"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="蓝小板独立白板 · 独立安装、独立数据、独立反馈" Foreground="{StaticResource Muted}" FontSize="11.5" Margin="2,18,0,0"/>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</Window>

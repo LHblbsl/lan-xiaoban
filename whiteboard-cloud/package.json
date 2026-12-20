@@ -1,0 +1,8 @@
+{
+  "name": "sidedock-whiteboard-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "蓝小板独立白板云端（独立 wb_* 数据表，零依赖）",
+  "main": "index.js",
+  "scripts": { "check": "node --check index.js", "test": "node tests/logic.test.js" }
+}

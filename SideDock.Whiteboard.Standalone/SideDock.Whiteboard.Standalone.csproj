@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>SideDockWhiteboard</AssemblyName>
+    <RootNamespace>SideDock.Whiteboard.Standalone</RootNamespace>
+    <Version>1.0.3</Version>
+    <FileVersion>1.0.3.0</FileVersion>
+    <Product>蓝小板独立白板</Product>
+    <Company>蓝小板</Company>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\board.ico" />
+    <ProjectReference Include="..\SideDock\SideDock.csproj" />
+    <ProjectReference Include="..\SideDock.Feature.Board\SideDock.Feature.Board.csproj" />
+  </ItemGroup>
+
+  <!-- 白板网页和原生识别库属于运行时资源，随独立程序自带。 -->
+  <ItemGroup>
+    <Content Include="..\SideDock.Feature.Board\web\**\*.*" Link="web\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\SideDock\bin\$(Configuration)\net8.0-windows10.0.19041.0\Features\Board\OpenCvSharpExtern.dll" Link="OpenCvSharpExtern.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\SideDock\bin\$(Configuration)\net8.0-windows10.0.19041.0\Features\Board\OpenCvSharpExtern.dll')" />
+    <Content Include="..\SideDock\bin\$(Configuration)\net8.0-windows10.0.19041.0\Features\Board\onnxruntime.dll" Link="onnxruntime.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\SideDock\bin\$(Configuration)\net8.0-windows10.0.19041.0\Features\Board\onnxruntime.dll')" />
+  </ItemGroup>
+</Project>

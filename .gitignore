@@ -1,0 +1,12 @@
+bin/
+obj/
+_wb_setup_build/
+dist-whiteboard/*.exe
+dist-whiteboard/*.zip
+SideDock.Whiteboard.Setup/payload.zip
+SideDock.Whiteboard.Setup/MicrosoftEdgeWebview2Setup.exe
+**/ADMIN-TOKEN.local.txt
+**/*.user
+**/*.suo
+**/Data/
+*.log

@@ -1,0 +1,49 @@
+<Window x:Class="SideDock.Whiteboard.Standalone.PortableWelcomeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="蓝小板独立白板 · 绿色版" Width="610" Height="650" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" Topmost="True" Background="{StaticResource AppBg}"
+        FontFamily="Microsoft YaHei UI">
+  <Grid Margin="34,28,34,28">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel Orientation="Horizontal">
+      <Image Source="Assets/board.ico" Width="46" Height="46" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+        <TextBlock Text="蓝小板 · 独立白板" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+        <TextBlock Text="绿色版 · 免安装 · 数据随身携带" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,3,0,0"/>
+      </StackPanel>
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Margin="0,23,0,0">
+      <Border Background="#FFF6ED" BorderBrush="#F6D7BE" BorderThickness="1" CornerRadius="12" Padding="16,13">
+        <TextBlock TextWrapping="Wrap" Foreground="#81451E" LineHeight="21">
+          <Run FontWeight="SemiBold">这是蓝小板生态独立白板的绿色版。</Run><Run> 无需安装，不解压到系统目录，不写卸载项，也不会影响正式蓝小板。全部白板作品和设置都保存在本文件夹的 Data 目录里。</Run>
+        </TextBlock>
+      </Border>
+
+      <TextBlock Text="第一次打开，先把两件事定下来" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="2,23,0,10"/>
+      <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="18,14">
+        <StackPanel>
+          <CheckBox x:Name="AutoStartChk" IsChecked="True" FontSize="15" FontWeight="SemiBold" Content="保存开机自启动"/>
+          <TextBlock Text="勾选后，这台电脑登录 Windows 时会自动打开绿色版白板；不勾选则只是双击时才打开。之后随时可在「打开主设置」里改。" Foreground="{StaticResource Muted}" FontSize="12.5" TextWrapping="Wrap" Margin="24,5,0,0" LineHeight="19"/>
+          <Border Height="1" Background="#EEF1F6" Margin="0,11,0,9"/>
+          <CheckBox x:Name="LanAssocChk" IsChecked="True" FontSize="15" FontWeight="SemiBold" Content="关联 .lan 白板文件"/>
+          <TextBlock Text="勾选后，在资源管理器双击 .lan 会由这个绿色版白板打开（当前用户级关联，不装系统组件）。可在主设置里随时取消。" Foreground="{StaticResource Muted}" FontSize="12.5" TextWrapping="Wrap" Margin="24,5,0,0" LineHeight="19"/>
+        </StackPanel>
+      </Border>
+
+      <Border Background="#EEF4FF" CornerRadius="11" Padding="16,13" Margin="0,15,0,0">
+        <StackPanel>
+          <TextBlock Text="接下来进入新手引导" FontWeight="SemiBold" Foreground="#304B70"/>
+          <TextBlock Text="推荐先跟引导走一遍：认识笔、板擦、颜色、翻页，以及白板自己的清理和退出设置。也可以跳过，直接开始在纸上画。" Foreground="#506988" FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,0" LineHeight="19"/>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <StackPanel Grid.Row="2">
+      <Button x:Name="GuideBtn" Content="开始进入引导（推荐）" Style="{StaticResource Primary}" Height="49" FontSize="15" Margin="0,0,0,10" Click="Guide_Click"/>
+      <Button Content="跳过引导，直接进入白板" Height="45" Margin="0,0,0,14" Click="Skip_Click"/>
+      <TextBlock Text="绿色版没有安装程序。要停用或搬走：先在主设置关闭开机自启动，退出后删除整个绿色版文件夹即可。" Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"/>
+    </StackPanel>
+  </Grid>
+</Window>
