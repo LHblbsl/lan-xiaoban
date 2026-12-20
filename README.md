@@ -2,7 +2,7 @@
 
 蓝小板生态的独立白板：一个只做白板的独立 WPF 程序，与正式蓝小板数据、设置、开机自启动、更新通道完全隔离。支持**绿色免安装版**和独立安装版。
 
-## 下载
+## 在线体验（腾讯云静态托管）`n`n浏览器直接打开，不需要安装：[lan-xiaoban 在线体验](https://late-possum-d6g74tum9310c6cd3-1338053065.tcloudbaseapp.com/lan-xiaoban/)`n`n在线版基于白板内置网页，数据保存在浏览器本地；截图/录音反馈、社区、开机自启、.lan 关联等由桌面版提供。`n`n## 下载
 
 到 [Releases](https://github.com/LHblbsl/lan-xiaoban/releases/latest) 下载：
 
