@@ -8,6 +8,7 @@ public sealed class VoiceRecorder : IDisposable
 {
     public const int SampleRate = 16000;
     public const int MaxSeconds = 40;
+    const int MaxDataBytes = SampleRate * 2 * MaxSeconds;
     WaveInEvent? _input;
     WaveFileWriter? _writer;
     MemoryStream? _memory;
@@ -28,12 +29,21 @@ public sealed class VoiceRecorder : IDisposable
         {
             try
             {
-                _writer?.Write(e.Buffer, 0, e.BytesRecorded);
-                _bytes += e.BytesRecorded;
-                if (_bytes >= SampleRate * 2 * MaxSeconds)
+                // 只写入剩余额度，宁可截掉最后一帧也不超过云端 40 秒/1280064 字节的校验上限。
+                int room = MaxDataBytes - _bytes;
+                if (room > 0)
                 {
-                    Recording = false;
-                    AutoStopped?.Invoke();
+                    int take = Math.Min(e.BytesRecorded, room);
+                    take -= take & 1;
+                    if (take > 0)
+                    {
+                        _writer?.Write(e.Buffer, 0, take);
+                        _bytes += take;
+                    }
+                }
+                if (room <= 0 || _bytes >= MaxDataBytes)
+                {
+                    if (Recording) { Recording = false; AutoStopped?.Invoke(); }
                 }
             }
             catch { }

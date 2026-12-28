@@ -20,6 +20,8 @@ public partial class SettingsWindow : Window
             UninstallBtn.Content = "绿色版无需卸载（直接删除文件夹）";
             UninstallBtn.IsEnabled = false;
             UninstallBtn.ToolTip = "绿色版不写安装信息。关闭程序后直接删除整个绿色版文件夹即可；先在设置里关闭开机自启动。";
+            AutoUpdateChk.IsEnabled = false;
+            AutoUpdateChk.ToolTip = "绿色版不通过安装器自动更新，请手动下载新版压缩包解压覆盖。";
         }
         AutoStartChk.IsChecked = AppSettings.StartWithWindows;
         AutoUpdateChk.IsChecked = StandaloneCloud.Config.AutoCheckUpdates;
@@ -135,13 +137,19 @@ public partial class SettingsWindow : Window
     {
         UpdateStatusText.Text = $"发现新版本 {release.Version}（当前 {AppVersion.Current}）"
             + (string.IsNullOrWhiteSpace(release.Notes) ? "" : "\n" + release.Notes);
+        if (App.IsPortable)
+        {
+            UpdateStatusText.Text += "\n绿色版请下载新版压缩包后解压覆盖，不使用安装器自动更新。";
+            InstallUpdateBtn.Visibility = Visibility.Collapsed;
+            return;
+        }
         InstallUpdateBtn.Visibility = Visibility.Visible;
         InstallUpdateBtn.Content = "下载并安装 " + release.Version;
     }
 
     async void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
-        if (_downloading || _latest == null) return;
+        if (App.IsPortable || _downloading || _latest == null) return;
         if (MessageBox.Show(this, "现在下载并安装更新？安装时会自动关闭当前白板，白板数据不会受影响。", "独立白板更新",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         _downloading = true;
@@ -182,7 +190,11 @@ public partial class SettingsWindow : Window
             "确定卸载蓝小板独立白板？\n\n「是」：卸载程序，并删除本机白板作品、设置和云端身份。\n「否」：只卸载程序，把白板作品留在本机。\n「取消」：暂不卸载。",
             "卸载独立白板", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
         if (r == MessageBoxResult.Cancel) return;
-        Uninstaller.Start(r == MessageBoxResult.Yes);
+        if (!Uninstaller.Start(r == MessageBoxResult.Yes))
+        {
+            UpdateStatusText.Text = "没有拿到管理员权限，未能启动卸载。请重试并在弹窗中选择「是」。";
+            return;
+        }
         App.ExitApp();
     }
 

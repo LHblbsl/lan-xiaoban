@@ -20,7 +20,8 @@ public partial class FeedbackWindow : Window
     WbFeedbackAudio? _audio;
     readonly DispatcherTimer _recordTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(20) };
-    bool _busy;
+    bool _refreshing;
+    bool _sending;
 
     public FeedbackWindow(string tab = "feedback")
     {
@@ -59,8 +60,8 @@ public partial class FeedbackWindow : Window
 
     async Task RefreshAsync(bool showBusy)
     {
-        if (_busy) return;
-        _busy = true;
+        if (_refreshing) return;
+        _refreshing = true;
         try
         {
             if (showBusy) UpdateSyncStatus("正在同步…");
@@ -73,7 +74,7 @@ public partial class FeedbackWindow : Window
             else UpdateSyncStatus(string.IsNullOrWhiteSpace(r.Error) ? "离线，稍后自动重试" : r.Error!);
             RenderAll();
         }
-        finally { _busy = false; }
+        finally { _refreshing = false; }
     }
 
     void UpdateSyncStatus(string text) => SyncStatusText.Text = text;
@@ -307,16 +308,16 @@ public partial class FeedbackWindow : Window
 
     async void Send_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy) return;
+        if (_sending) return;
         string text = FeedbackText.Text.Trim();
         if (text.Length == 0 && _images.Count == 0 && _audio == null) { SetStatus("请先写点反馈，或者添加截图/录音。", true); return; }
-        _busy = true; SendBtn.IsEnabled = false;
+        _sending = true; SendBtn.IsEnabled = false;
         try
         {
             if (_recorder?.Recording == true) StopRecording();
             SetStatus("正在上传反馈和附件…", false);
             var r = await StandaloneCloud.SubmitFeedbackAsync(text, null, _images.ToList(), _audio);
-            if (r.Saved.Count > 0)
+            if (r.Submitted)
             {
                 FeedbackText.Clear(); _images.Clear(); _audio = null; RenderShots();
                 SetStatus("已发送。管理员回复后，可在下方「我的反馈与回复」里查看，也会同步到云端。", false);
@@ -324,7 +325,7 @@ public partial class FeedbackWindow : Window
             else SetStatus(r.Error ?? "网络暂时不可用，反馈已保存在本机，稍后会自动补发。", true);
             RenderAll();
         }
-        finally { _busy = false; SendBtn.IsEnabled = true; }
+        finally { _sending = false; SendBtn.IsEnabled = true; }
     }
 
     async void Refresh_Click(object sender, RoutedEventArgs e) => await RefreshAsync(true);
