@@ -38,7 +38,6 @@ const reply = (status, obj) => ({
 });
 const ok = (obj) => reply(200, obj);
 const fail = (status, msg) => reply(status, { ok: false, error: msg });
-const pad2 = (n) => String(n).padStart(2, '0');
 function cnParts(d = new Date()) {
   const t = new Date(d.getTime() + 8 * 3600 * 1000);
   return { day: t.toISOString().slice(0, 10).replace(/-/g, ''), hour: t.toISOString().slice(11, 13) };
@@ -61,9 +60,11 @@ function parseBody(x) {
   try { const o = JSON.parse(String(x)); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
 }
 function clientIp(event, headers) {
+  // 多级代理时客户端可以伪造 X-Forwarded-For 前面的项，只取网关追加的最后一项。
+  const xff = String((headers && headers['x-forwarded-for']) || '').split(',').map(s => s.trim()).filter(Boolean);
   return str((event && event.requestContext && event.requestContext.sourceIp)
     || (headers && headers['x-real-ip'])
-    || String((headers && headers['x-forwarded-for']) || '').split(',')[0].trim()
+    || xff[xff.length - 1]
     || 'unknown', 100);
 }
 
@@ -105,7 +106,7 @@ async function dbWrite(method, path, body, prefer) {
 function sanitizeInfo(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const out = {};
-  const textFields = { machine: 80, user: 80, os: 180, osBuild: 32, arch: 32, runtime: 32, cpu: 180, gpu: 180, screen: 160, culture: 32, timezone: 80, appVersion: 40, channel: 40, installDir: 240, firstSeen: 40, hardwareId: 80 };
+  const textFields = { model: 80, machine: 80, user: 80, os: 180, osBuild: 32, arch: 32, runtime: 32, cpu: 180, gpu: 180, screen: 160, culture: 32, timezone: 80, appVersion: 40, channel: 40, installDir: 240, firstSeen: 40, hardwareId: 80 };
   const numFields = { cpuCount: 1024, ramMb: 8388608, sessionCount: 1000000000 };
   for (const k of Object.keys(textFields)) if (src[k] != null) out[k] = str(src[k], textFields[k]);
   for (const k of Object.keys(numFields)) { const n = Number(src[k]); if (Number.isFinite(n) && n >= 0) out[k] = Math.min(numFields[k], Math.round(n)); }
@@ -142,7 +143,6 @@ function pickImages(list) {
     if (buf.length >= 4 && buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) mime = 'image/jpeg';
     else if (buf.length >= 8 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))) mime = 'image/png';
     if (!mime) return { list: [], provided: -1 };
-    if (buf.length > MAX_IMAGE_BYTES) return { list: [], provided: -1 };
     total += buf.length;
     out.push({ kind: 'image', idx: i, name: str(it.name, 80) || ('screenshot-' + i + '.jpg'), mime, bytes: buf.length, seconds: 0, data: b64 });
   }
@@ -173,12 +173,17 @@ function pickAudio(raw) {
 const SETTINGS_DEFAULT = { community_enabled: true, community_default_public: false, chat_per_hour: 3, chat_per_day: 30, feedback_per_day: 3 };
 function normalizeSettings(v) {
   const s = Object.assign({}, SETTINGS_DEFAULT, v && typeof v === 'object' ? v : {});
+  const intOr = (x, def) => {
+    if (x === null || x === undefined || x === '') return def;
+    const n = Number(x);
+    return Number.isFinite(n) ? Math.round(n) : def;
+  };
   return {
     community_enabled: s.community_enabled !== false,
     community_default_public: s.community_default_public === true,
-    chat_per_hour: Math.max(1, Math.min(30, Math.round(Number(s.chat_per_hour) || 3))),
-    chat_per_day: Math.max(1, Math.min(200, Math.round(Number(s.chat_per_day) || 30))),
-    feedback_per_day: Math.max(1, Math.min(20, Math.round(Number(s.feedback_per_day) || 3)))
+    chat_per_hour: Math.max(1, Math.min(30, intOr(s.chat_per_hour, 3))),
+    chat_per_day: Math.max(1, Math.min(200, intOr(s.chat_per_day, 30))),
+    feedback_per_day: Math.max(1, Math.min(20, intOr(s.feedback_per_day, 3)))
   };
 }
 async function getSettings() {
@@ -194,16 +199,35 @@ async function saveSettings(patch) {
   await dbWrite('POST', '/wb_settings', { id: 'community', value: next, updated_at: new Date().toISOString() }, 'resolution=merge-duplicates,return=minimal');
   return next;
 }
+function boolResult(body) {
+  if (typeof body === 'boolean') return body;
+  if (Array.isArray(body) && typeof body[0] === 'boolean') return body[0];
+  if (body && typeof body === 'object') {
+    if (typeof body.wb_take_rate_many === 'boolean') return body.wb_take_rate_many;
+    if (typeof body.wb_take_rate === 'boolean') return body.wb_take_rate;
+    for (const k of Object.keys(body)) if (typeof body[k] === 'boolean') return body[k];
+  }
+  return false;
+}
 async function takeRate(key, win, limit) {
   const r = await rest('POST', '/rpc/wb_take_rate', { p_key: clip(key, 120), p_win: clip(win, 32), p_limit: limit });
   if (r.status >= 300) throw new HttpError(502, 'rate limiter unavailable');
-  if (typeof r.body === 'boolean') return r.body;
-  if (Array.isArray(r.body) && typeof r.body[0] === 'boolean') return r.body[0];
-  if (r.body && typeof r.body === 'object') {
-    if (typeof r.body.wb_take_rate === 'boolean') return r.body.wb_take_rate;
-    for (const k of Object.keys(r.body)) if (typeof r.body[k] === 'boolean') return r.body[k];
+  return boolResult(r.body);
+}
+// 多个限流桶一次性原子占用：任一桶超限时整组回滚，不会出现只扣了部分额度的情况。
+async function takeRates(entries) {
+  const r = await rest('POST', '/rpc/wb_take_rate_many', {
+    p_keys: entries.map(e => clip(e[0], 120)),
+    p_wins: entries.map(e => clip(e[1], 32)),
+    p_limits: entries.map(e => Math.max(0, Math.round(Number(e[2]) || 0)))
+  });
+  if (r.status === 404) {
+    // 兼容尚未升级 schema 的旧库：退回逐桶调用旧函数（非原子）。
+    for (const [k, w, lim] of entries) if (!(await takeRate(k, w, lim))) return false;
+    return true;
   }
-  return false;
+  if (r.status >= 300) throw new HttpError(502, 'rate limiter unavailable');
+  return boolResult(r.body);
 }
 async function upsertDevice(fp, hardware, info) {
   const body = {
@@ -262,15 +286,25 @@ async function sync(fp, hardware, body, ip) {
     const images = pickImages(inImages);
     const audio = pickAudio(rep.audio);
     if ((images.provided && images.list.length !== images.provided) || audio.bad) { rejected.push({ id, why: 'attachment_limits' }); continue; }
-    if (!(await takeRate('feedback:fp:' + fp, day, settings.feedback_per_day))) { rejected.push({ id, why: 'quota' }); continue; }
-    const ipKey = hash((ADMIN_TOKEN || 'wb') + '|' + ip);
-    if (!(await takeRate('feedback:ip:' + ipKey, day, Math.max(12, settings.feedback_per_day * 8)))) { rejected.push({ id, why: 'ip_quota' }); continue; }
     const doc = {
       id, fp, kind: ['feedback', 'bug', 'crash', 'install'].includes(rep.kind) ? rep.kind : 'feedback',
       text: str(rep.text, MAX_FEEDBACK_TEXT), contact: rep.contact ? str(rep.contact, 120) : null,
       app_version: str(rep.appVersion || info.appVersion || '', 40), at: new Date().toISOString()
     };
     if (!doc.text && !images.list.length && !audio.item) { rejected.push({ id, why: 'empty' }); continue; }
+    const ipKey = hash((ADMIN_TOKEN || 'wb') + '|' + ip);
+    const ratesOk = await takeRates([
+      ['feedback:fp:' + fp, day, settings.feedback_per_day],
+      ['feedback:ip:' + ipKey, day, Math.max(12, settings.feedback_per_day * 8)]
+    ]);
+    if (!ratesOk) {
+      let why = 'quota';
+      try {
+        const rate = await readRows('/wb_rate?k=eq.' + q('feedback:fp:' + fp) + '&win=eq.' + q(day) + '&select=n&limit=1');
+        if (Number((rate[0] && rate[0].n) || 0) < settings.feedback_per_day) why = 'ip_quota';
+      } catch { }
+      rejected.push({ id, why }); continue;
+    }
     const r = await rest('POST', '/wb_feedback', doc, 'return=minimal');
     if (r.status === 409) {
       const ex = await readRows('/wb_feedback?id=eq.' + q(id) + '&select=fp&limit=1');
@@ -317,11 +351,18 @@ async function communityPost(fp, hardware, body, ip) {
   const windows = [
     ['chat:fp:' + fp, day + hour, settings.chat_per_hour, `每小时最多发 ${settings.chat_per_hour} 条消息`],
     ['chat:fp:day:' + fp, day, settings.chat_per_day, `今天最多发 ${settings.chat_per_day} 条消息`],
-    ['chat:ip:' + ipHash, day + hour, Math.max(20, settings.chat_per_hour * 10), '当前网络发言太频繁，请稍后再试'],
+    ['chat:ip:' + ipHash, day + hour, Math.max(20, settings.chat_per_hour * 10), '当前网络发言太频繁'],
     ['chat:ip:day:' + ipHash, day, Math.max(100, settings.chat_per_day * 10), '当前网络今天发言已达上限']
   ];
-  for (const [k, win, limit, msg] of windows) {
-    if (!(await takeRate(k, win, limit))) return ok({ ok: false, message: msg + '，请稍后再试。' });
+  if (!(await takeRates(windows.map(w => [w[0], w[1], w[2]])))) {
+    let msg = '操作太频繁';
+    try {
+      const keys = windows.map(w => w[0]);
+      const rows = await readRows('/wb_rate?k=in.(' + keys.map(q).join(',') + ')&select=k,win,n');
+      const hit = windows.find(w => rows.some(x => x.k === w[0] && x.win === w[1] && Number(x.n) >= w[2]));
+      if (hit) msg = hit[3];
+    } catch { }
+    return ok({ ok: false, message: msg + '，请稍后再试。' });
   }
   const isPublic = settings.community_default_public;
   const doc = {
@@ -337,14 +378,39 @@ async function communityPost(fp, hardware, body, ip) {
 
 // ---------------- 独立更新通道 ----------------
 function versionParts(v) { return String(v || '').replace(/^v/i, '').split(/[.\-_ ]+/).filter(Boolean); }
-function compareVersion(a, b) {
-  const x = versionParts(a), y = versionParts(b);
+function parseVersion(v) {
+  const s = String(v || '').trim().replace(/^v/i, '');
+  const m = s.match(/^(\d+(?:[._-]\d+)*)(.*)$/);
+  if (!m) return null;
+  return { nums: m[1].split(/[._-]/).map(Number), pre: m[2].replace(/^[._-]+/, '') };
+}
+function comparePre(a, b) {
+  if (!a && !b) return 0;
+  if (!a) return 1;  // 正式版高于同号的预发布版
+  if (!b) return -1;
+  const x = a.split(/[._-]+/).filter(Boolean), y = b.split(/[._-]+/).filter(Boolean);
   for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    const p = x[i] || '0', s = y[i] || '0';
-    if (/^\d+$/.test(p) && /^\d+$/.test(s)) { const d = Number(p) - Number(s); if (d) return d < 0 ? -1 : 1; }
+    const p = x[i], s = y[i];
+    if (p === undefined) return -1;
+    if (s === undefined) return 1;
+    const pn = /^\d+$/.test(p), sn = /^\d+$/.test(s);
+    if (pn && sn) { const d = Number(p) - Number(s); if (d) return d < 0 ? -1 : 1; }
+    else if (pn !== sn) return pn ? -1 : 1;
     else { const d = p.localeCompare(s); if (d) return d < 0 ? -1 : 1; }
   }
   return 0;
+}
+function compareVersion(a, b) {
+  const x = parseVersion(a), y = parseVersion(b);
+  if (!x || !y) {
+    const d = String(a || '').localeCompare(String(b || ''));
+    return d < 0 ? -1 : d > 0 ? 1 : 0;
+  }
+  for (let i = 0; i < Math.max(x.nums.length, y.nums.length); i++) {
+    const d = (x.nums[i] || 0) - (y.nums[i] || 0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return comparePre(x.pre, y.pre);
 }
 async function updateCheck(body) {
   const current = str(body.version, 40) || '0.0.0';
@@ -440,7 +506,10 @@ async function admin(sub, body) {
     const patch = {};
     if (typeof s.communityEnabled === 'boolean') patch.community_enabled = s.communityEnabled;
     if (typeof s.communityDefaultPublic === 'boolean') patch.community_default_public = s.communityDefaultPublic;
-    for (const [from, to] of [['chatPerHour', 'chat_per_hour'], ['chatPerDay', 'chat_per_day'], ['feedbackPerDay', 'feedback_per_day']]) if (Number.isFinite(Number(s[from]))) patch[to] = Number(s[from]);
+    for (const [from, to] of [['chatPerHour', 'chat_per_hour'], ['chatPerDay', 'chat_per_day'], ['feedbackPerDay', 'feedback_per_day']]) {
+      if (s[from] == null || s[from] === '') continue;
+      if (Number.isFinite(Number(s[from]))) patch[to] = Number(s[from]);
+    }
     const next = await saveSettings(patch);
     return ok({ ok: true, settings: Object.assign({}, next, toClientSettings(next)) });
   }
@@ -465,7 +534,20 @@ async function admin(sub, body) {
     if (!/^https:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, '下载地址必须为 HTTPS');
     if (!/^[a-f0-9]{64}$/.test(sha)) throw new HttpError(400, 'SHA256 必须为 64 位十六进制');
     const size = Math.max(0, Math.min(600 * 1024 * 1024, Math.round(Number(r0.size) || 0)));
-    const doc = { id: safeId(r0.id) || ('rel-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex')), version, url, sha256: sha, size, notes: str(r0.notes, 4000), enabled: r0.enabled !== false, published_at: r0.publishedAt || new Date().toISOString() };
+    const id = safeId(r0.id) || ('rel-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex'));
+    let publishedAt = '';
+    if (r0.publishedAt != null && String(r0.publishedAt).trim() !== '') {
+      const ts = new Date(String(r0.publishedAt));
+      if (Number.isNaN(ts.getTime())) throw new HttpError(400, '发布时间格式错误');
+      publishedAt = ts.toISOString();
+    } else if (safeId(r0.id)) {
+      try {
+        const ex = await readRows('/wb_releases?id=eq.' + q(id) + '&select=published_at&limit=1');
+        if (ex[0] && ex[0].published_at) publishedAt = new Date(ex[0].published_at).toISOString();
+      } catch { }
+    }
+    if (!publishedAt) publishedAt = new Date().toISOString();
+    const doc = { id, version, url, sha256: sha, size, notes: str(r0.notes, 4000), enabled: r0.enabled !== false, published_at: publishedAt };
     const r = await dbWrite('POST', '/wb_releases', doc, 'resolution=merge-duplicates,return=representation');
     return ok({ ok: true, item: (r.body && r.body[0]) || doc });
   }
@@ -549,4 +631,4 @@ function startServer() {
 }
 if (require.main === module) startServer();
 
-exports._test = { sanitizeInfo, pickImages, pickAudio, b64Clean, b64Bytes, normalizeSettings, safeFp, safeHardware, compareVersion, versionParts, handle, setRestForTest(fn) { rest = fn; } };
+exports._test = { sanitizeInfo, pickImages, pickAudio, b64Clean, b64Bytes, normalizeSettings, safeFp, safeHardware, compareVersion, versionParts, handle };

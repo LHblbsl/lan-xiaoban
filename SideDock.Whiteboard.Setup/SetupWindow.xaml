@@ -43,7 +43,7 @@
                 <TextBox x:Name="PathBox" Grid.Column="0" Height="40" VerticalContentAlignment="Center"/>
                 <Button Grid.Column="1" Content="选择位置…" Height="40" Padding="15,0" Margin="9,0,0,0" VerticalAlignment="Center" Click="Browse_Click"/>
               </Grid>
-              <TextBlock Text="默认装在当前用户目录；安装程序会申请管理员权限来写入快捷方式和自启动项。升级会保留你的白板作品。" FontSize="11.5" Foreground="{StaticResource Muted}" Margin="2,7,0,0"/>
+              <TextBlock Text="默认装在 Program Files；安装程序会申请管理员权限来写入程序目录、快捷方式和自启动项。升级会保留你的白板作品。" FontSize="11.5" Foreground="{StaticResource Muted}" Margin="2,7,0,0"/>
 
               <TextBlock Text="安装选项" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="1,21,0,8"/>
               <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,11">
@@ -81,13 +81,12 @@
                   <Path Data="M4,13 L12,21 L26,6" Stroke="#E36332" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="24" Height="20" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Grid>
               </Border>
-              <TextBlock x:Name="ProgressTitle" Text="正在安装独立白板" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource Ink}" HorizontalAlignment="Center" Margin="0,18,0,5"/>
+              <TextBlock Text="正在安装独立白板" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource Ink}" HorizontalAlignment="Center" Margin="0,18,0,5"/>
               <TextBlock Text="正在安静地放好每一份文件，请稍等片刻。" Foreground="{StaticResource Muted}" HorizontalAlignment="Center"/>
               <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="13" Padding="18,17" Margin="0,23,0,0">
                 <StackPanel>
                   <Grid><TextBlock x:Name="StepText" Text="准备安装…" Foreground="{StaticResource Ink}"/><TextBlock x:Name="PercentText" Text="0%" HorizontalAlignment="Right" Foreground="{StaticResource Ink}" FontWeight="SemiBold"/></Grid>
                   <ProgressBar x:Name="Bar" Style="{StaticResource Slim}" Minimum="0" Maximum="100" Value="0" Margin="0,11,0,0"/>
-                  <TextBlock x:Name="ErrorText" Foreground="#C9373E" TextWrapping="Wrap" Margin="0,11,0,0" Visibility="Collapsed"/>
                 </StackPanel>
               </Border>
               <TextBlock Text="安装完成前请不要关闭此窗口" Foreground="{StaticResource Muted}" FontSize="12" HorizontalAlignment="Center" Margin="0,18,0,0"/>

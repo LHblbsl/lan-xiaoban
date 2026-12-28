@@ -64,11 +64,16 @@ if (-not $NoBrowser) {
     try { Start-Process $url } catch { Write-Host "[!] 自动打开浏览器失败，请手动访问 $url" -ForegroundColor Yellow }
 }
 
-Push-Location $dir
+# 只把 index.html 复制到临时目录再对外提供，避免同目录的 ADMIN-TOKEN.local.txt 被本地 HTTP 暴露。
+$serve = Join-Path ([IO.Path]::GetTempPath()) ('wb-admin-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $serve | Out-Null
+Copy-Item -LiteralPath (Join-Path $dir 'index.html') -Destination (Join-Path $serve 'index.html') -Force
+Push-Location $serve
 try {
-    & $py -m http.server $port --bind 127.0.0.1 --directory $dir
+    & $py -m http.server $port --bind 127.0.0.1 --directory $serve
 } finally {
     Pop-Location
+    try { Remove-Item -LiteralPath $serve -Recurse -Force } catch { }
     Write-Host ''
     Write-Host '服务已停止。'
 }

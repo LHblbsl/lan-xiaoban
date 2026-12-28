@@ -6,7 +6,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
-using System.Windows.Threading;
 using Microsoft.Win32;
 using AppVersion = SideDock.Cloud.AppVersion;
 
@@ -15,7 +14,6 @@ namespace SideDock.Whiteboard.Standalone.Cloud;
 public sealed class WbCloudConfig
 {
     public string ApiBase { get; set; } = "https://late-possum-d6g74tum9310c6cd3-1338053065.ap-shanghai.app.tcloudbase.com/whiteboard";
-    public string UpdateBase { get; set; } = "https://late-possum-d6g74tum9310c6cd3.tcloudbaseapp.com/whiteboard";
     public string ClientToken { get; set; } = "wb_client_20261220_7d3b6e55c9aa4e21";
     public bool Enabled { get; set; } = true;
     public bool AutoCheckUpdates { get; set; } = true;
@@ -113,11 +111,19 @@ public sealed class WbSyncSettings
     public int FeedbackPerDay { get; set; } = 3;
 }
 
+public sealed class WbRejected
+{
+    public string Id { get; set; } = "";
+    public string Why { get; set; } = "";
+}
+
 public sealed class WbSyncResult
 {
     public bool Ok { get; set; }
+    public bool Submitted { get; set; }
     public string? Error { get; set; }
     public List<string> Saved { get; set; } = new();
+    public List<WbRejected> Rejected { get; set; } = new();
     public List<WbReply> Items { get; set; } = new();
     public List<WbFeedbackItem> Feedback { get; set; } = new();
     public List<WbChatMessage> Messages { get; set; } = new();
@@ -156,26 +162,24 @@ public static class StandaloneCloud
     public const int MaxEachImageBytes = 500 * 1024;
     public const int MaxTotalImageBytes = 1024 * 1024;
     public const int MaxAudioBytes = 1_280 * 1024;
-    public const int MaxAudioSeconds = 40;
     static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web)
     { WriteIndented = false, PropertyNameCaseInsensitive = true };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(35) };
+    static readonly HttpClient DownloadHttp = new() { Timeout = TimeSpan.FromMinutes(30) };
     static readonly SemaphoreSlim SyncGate = new(1, 1);
     static WbCloudConfig? _config;
     static WbCache _cache = new();
-    static string? _deviceId;
-    static Dictionary<string, object?>? _info;
-    static Dispatcher? _dispatcher;
+    static (string Id, Dictionary<string, object?> Info)? _device;
 
     public static event Action? Synced;
-    public static event Action<WbRelease>? UpdateAvailable;
     public static string DataRoot => Environment.GetEnvironmentVariable("SIDEBOARD_DATA_DIR")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SideDockWhiteboard");
 
     public static WbCloudConfig Config => _config ??= LoadConfig();
     public static WbCache Cache => _cache;
-    public static string DeviceId => _deviceId ??= BuildDevice().Id;
-    public static IReadOnlyDictionary<string, object?> DeviceInfo => _info ??= BuildDevice().Info;
+    static (string Id, Dictionary<string, object?> Info) Device => _device ??= BuildDevice();
+    public static string DeviceId => Device.Id;
+    public static IReadOnlyDictionary<string, object?> DeviceInfo => Device.Info;
     public static string QueueDir => Path.Combine(DataRoot, "feedback-queue");
 
     static WbCloudConfig LoadConfig()
@@ -210,9 +214,8 @@ public static class StandaloneCloud
         catch { }
     }
 
-    public static void Start(Dispatcher dispatcher)
+    public static void Start()
     {
-        _dispatcher = dispatcher;
         LoadCache();
         _ = Task.Run(async () =>
         {
@@ -368,6 +371,7 @@ public static class StandaloneCloud
         return new Dictionary<string, object?>
         {
             ["fingerprint"] = id, ["hardwareId"] = "HW-" + hardware,
+            ["model"] = RegStr(@"HARDWARE\DESCRIPTION\System\BIOS", "SystemProductName"),
             ["machine"] = Environment.MachineName, ["user"] = Environment.UserName,
             ["os"] = RuntimeInformation.OSDescription, ["osBuild"] = Environment.OSVersion.Version.Build.ToString(),
             ["arch"] = RuntimeInformation.OSArchitecture.ToString(), ["runtime"] = Environment.Version.ToString(),
@@ -424,6 +428,8 @@ public static class StandaloneCloud
 
     static string QueueFile(string id) => Path.Combine(QueueDir, id + ".json");
 
+    static bool RejectKeepsQueued(string why) => why is "quota" or "ip_quota";
+
     public static async Task<WbSyncResult> SubmitFeedbackAsync(string text, string? contact, IEnumerable<WbFeedbackImage> images, WbFeedbackAudio? audio, CancellationToken ct = default)
     {
         var r = new WbFeedbackReport
@@ -435,8 +441,14 @@ public static class StandaloneCloud
         Directory.CreateDirectory(QueueDir);
         File.WriteAllText(QueueFile(r.Id), JsonSerializer.Serialize(r, JsonOpts), new UTF8Encoding(false));
         var result = await SyncAsync(ct).ConfigureAwait(false);
-        if (!result.Saved.Contains(r.Id) && string.IsNullOrEmpty(result.Error) && result.Ok)
-            result.Error = "今日反馈次数已用完，或附件超过云端限制；内容已保存在本机，明天可自动补发。";
+        result.Submitted = result.Saved.Contains(r.Id);
+        if (!result.Submitted && string.IsNullOrEmpty(result.Error) && result.Ok)
+        {
+            var rej = result.Rejected.FirstOrDefault(x => x.Id == r.Id);
+            result.Error = rej != null && !RejectKeepsQueued(rej.Why)
+                ? "反馈未通过云端校验（" + rej.Why + "），附件或内容可能超出限制。"
+                : "今日反馈次数已用完，或附件超过云端限制；内容已保存在本机，明天可自动补发。";
+        }
         return result;
     }
 
@@ -447,20 +459,69 @@ public static class StandaloneCloud
         if (!await SyncGate.WaitAsync(0, ct).ConfigureAwait(false)) { result.Error = "正在同步，请稍候"; return result; }
         try
         {
-            var pending = Pending();
-            var payload = new Dictionary<string, object?>
+            // 云端单次请求体上限 5.5MB；按体积分批上传待发反馈，避免积压多条时整批 413。
+            const int maxBatchReports = 6;
+            const long maxBatchBytes = 4L * 1024 * 1024;
+            bool everOk = false;
+            for (int round = 0; round < 50; round++)
             {
-                ["fp"] = DeviceId, ["hardwareId"] = "HW-" + HardwareDigest(), ["info"] = DeviceInfo,
-                ["reports"] = pending
-            };
-            using var doc = await PostAsync("sync", payload, ct).ConfigureAwait(false);
-            if (doc == null) return result;
-            var root = doc.RootElement;
-            result.Ok = root.TryGetProperty("ok", out var okp) && okp.ValueKind == JsonValueKind.True;
-            if (!result.Ok) { result.Error = root.TryGetProperty("error", out var ep) ? ep.GetString() : "服务器拒绝请求"; return result; }
-            result = JsonSerializer.Deserialize<WbSyncResult>(root.GetRawText(), JsonOpts) ?? result;
-            result.Ok = true;
-            foreach (var id in result.Saved) { try { File.Delete(QueueFile(id)); } catch { } }
+                var pending = Pending();
+                var batch = new List<WbFeedbackReport>();
+                long batchBytes = 2048;
+                foreach (var rep in pending)
+                {
+                    if (batch.Count >= maxBatchReports) break;
+                    long size = JsonSerializer.SerializeToUtf8Bytes(rep, JsonOpts).Length;
+                    if (batch.Count > 0 && batchBytes + size > maxBatchBytes) break;
+                    batch.Add(rep);
+                    batchBytes += size;
+                }
+                WbSyncResult one;
+                try
+                {
+                    var payload = new Dictionary<string, object?>
+                    {
+                        ["fp"] = DeviceId, ["hardwareId"] = "HW-" + HardwareDigest(), ["info"] = DeviceInfo,
+                        ["reports"] = batch
+                    };
+                    using var doc = await PostAsync("sync", payload, ct).ConfigureAwait(false);
+                    if (doc == null) return result;
+                    var root = doc.RootElement;
+                    bool ok = root.TryGetProperty("ok", out var okp) && okp.ValueKind == JsonValueKind.True;
+                    if (!ok)
+                    {
+                        result.Error = root.TryGetProperty("error", out var ep) ? ep.GetString() ?? "服务器拒绝请求" : "服务器拒绝请求";
+                        break;
+                    }
+                    one = JsonSerializer.Deserialize<WbSyncResult>(root.GetRawText(), JsonOpts) ?? new WbSyncResult();
+                }
+                catch (Exception ex)
+                {
+                    result.Error = ex is TaskCanceledException ? "连接云端超时，请稍后再试" : ex.Message;
+                    App.Log("同步失败: " + ex.Message);
+                    break;
+                }
+                everOk = true;
+                result.Rejected.AddRange(one.Rejected);
+                result.Items = one.Items;
+                result.Feedback = one.Feedback;
+                result.Messages = one.Messages;
+                result.Announcements = one.Announcements;
+                result.Settings = one.Settings;
+                result.NormalLeft = one.NormalLeft;
+                result.Saved.AddRange(one.Saved);
+                foreach (var id in one.Saved) { try { File.Delete(QueueFile(id)); } catch { } }
+                bool keepQueued = false;
+                foreach (var rej in one.Rejected)
+                {
+                    if (RejectKeepsQueued(rej.Why)) { keepQueued = true; continue; }
+                    if (!string.IsNullOrEmpty(rej.Id)) { try { File.Delete(QueueFile(rej.Id)); } catch { } }
+                }
+                if (batch.Count == 0 || keepQueued) break;
+                if (one.Saved.Count == 0 && one.Rejected.Count == 0) break;
+            }
+            if (!everOk) return result;
+            result.Ok = string.IsNullOrEmpty(result.Error);
             _cache.LastSyncUtc = DateTime.UtcNow;
             _cache.Replies = result.Items;
             _cache.Feedback = result.Feedback;
@@ -469,12 +530,6 @@ public static class StandaloneCloud
             _cache.Settings = result.Settings;
             SaveCache();
             Synced?.Invoke();
-            return result;
-        }
-        catch (Exception ex)
-        {
-            result.Error = ex is TaskCanceledException ? "连接云端超时，请稍后再试" : ex.Message;
-            App.Log("同步失败: " + ex.Message);
             return result;
         }
         finally { SyncGate.Release(); }
@@ -509,12 +564,16 @@ public static class StandaloneCloud
             var root = doc.RootElement;
             if (!root.TryGetProperty("ok", out var okp) || okp.ValueKind != JsonValueKind.True)
                 throw new InvalidOperationException(root.TryGetProperty("error", out var ep) ? ep.GetString() : "检查失败");
-            if (!root.TryGetProperty("release", out var rel) || rel.ValueKind == JsonValueKind.Null) return null;
+            if (!root.TryGetProperty("release", out var rel) || rel.ValueKind == JsonValueKind.Null)
+            {
+                // 服务端已没有更新的版本（例如被下架或停用）：清掉本地旧提示，避免反复弹升级。
+                if (_cache.LatestRelease != null) { _cache.LatestRelease = null; SaveCache(); }
+                return null;
+            }
             var release = JsonSerializer.Deserialize<WbRelease>(rel.GetRawText(), JsonOpts);
             if (release == null) return null;
             _cache.LatestRelease = release;
             SaveCache();
-            _dispatcher?.BeginInvoke(new Action(() => UpdateAvailable?.Invoke(release)));
             return release;
         }
         catch (Exception ex) { App.Log("检查更新失败: " + ex.Message); if (manual) throw; return null; }
@@ -526,13 +585,15 @@ public static class StandaloneCloud
         string dir = Path.Combine(DataRoot, "updates");
         Directory.CreateDirectory(dir);
         string target = Path.Combine(dir, "SideDockWhiteboardSetup-" + release.Version + ".exe");
+        string part = target + ".part";
         try
         {
-            using var resp = await Http.GetAsync(release.Url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            using var resp = await DownloadHttp.GetAsync(release.Url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             resp.EnsureSuccessStatusCode();
             if (resp.Content.Headers.ContentLength is long clen && clen > 600L * 1024 * 1024) throw new InvalidDataException("安装包异常大");
             await using var input = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+            await using (var output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
             byte[] buf = new byte[81920]; long total = 0; int last = -1, n;
             while ((n = await input.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
             {
@@ -546,18 +607,32 @@ public static class StandaloneCloud
                 }
             }
             await output.FlushAsync(ct).ConfigureAwait(false);
-            output.Close();
-            string hash = Convert.ToHexString(await SHA256.HashDataAsync(File.OpenRead(target), ct).ConfigureAwait(false)).ToLowerInvariant();
-            if (!hash.Equals(release.Sha256.ToLowerInvariant(), StringComparison.Ordinal)) { File.Delete(target); return null; }
+            }
+            string hash;
+            using (var fs = File.OpenRead(part))
+                hash = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false)).ToLowerInvariant();
+            if (!hash.Equals(release.Sha256.ToLowerInvariant(), StringComparison.Ordinal))
+                throw new InvalidDataException("更新包 SHA256 校验失败");
+            if (File.Exists(target)) File.Delete(target);
+            File.Move(part, target);
             return target;
         }
-        catch (Exception ex) { App.Log("下载更新失败: " + ex.Message); try { if (File.Exists(target)) File.Delete(target); } catch { } return null; }
+        catch (Exception ex)
+        {
+            App.Log("下载更新失败: " + ex.Message);
+            try { if (File.Exists(part)) File.Delete(part); } catch { }
+            return null;
+        }
     }
 
     public static void LaunchInstaller(string installer)
     {
-        Process.Start(new ProcessStartInfo(installer, $"--silent --dir \"{AppContext.BaseDirectory.TrimEnd('\\')}\""))
-            ?.Dispose();
+        // 安装器清单是 requireAdministrator：必须经 ShellExecute 启动才能触发 UAC 提权，
+        // 否则 CreateProcess 直接以 Win32Exception 740（需要提升）失败。
+        Process.Start(new ProcessStartInfo(installer, $"--silent --dir \"{AppContext.BaseDirectory.TrimEnd('\\')}\"")
+        {
+            UseShellExecute = true
+        })?.Dispose();
         App.ExitApp();
     }
 }

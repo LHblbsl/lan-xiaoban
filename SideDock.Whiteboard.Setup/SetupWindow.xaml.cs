@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace SideDock.Whiteboard.Setup;
@@ -82,6 +81,7 @@ public partial class SetupWindow : Window
         {
             await InstallerCore.InstallAsync(_dir, desktop, autoStart, false, progress);
             _installed = true; _installing = false;
+            CloseBtn.IsEnabled = true;
             ProgressPanel.Visibility = Visibility.Collapsed;
             DoneSub.Text = "已安装到 " + _dir + "\n第一次打开可以跟着自己的节奏走一遍引导；想直接开始画，也可以跳过。";
             Reveal(DonePanel, 22);

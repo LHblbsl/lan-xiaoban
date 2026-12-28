@@ -49,7 +49,9 @@ public partial class App : Application
                     "确定卸载蓝小板独立白板？\n\n「是」：卸载程序，并删除本机白板作品、设置和云端身份。\n「否」：只卸载程序，把白板作品留在本机。\n「取消」：暂不卸载。",
                     "卸载独立白板", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
                 if (r == MessageBoxResult.Cancel) { Shutdown(0); return; }
-                Uninstaller.Start(r == MessageBoxResult.Yes);
+                if (!Uninstaller.Start(r == MessageBoxResult.Yes))
+                    MessageBox.Show("没有拿到管理员权限，未能启动卸载。\n请重新运行卸载并在系统弹窗中选择「是」。",
+                        "蓝小板独立白板", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             catch (Exception ex) { Log("卸载失败: " + ex); }
             Shutdown(0);
@@ -113,7 +115,7 @@ public partial class App : Application
 
         _tray = new TrayManager();
         StandaloneModuleHost.Initialize();
-        StandaloneCloud.Start(Dispatcher);
+        StandaloneCloud.Start();
 
         bool settingsOnly = e.Args.Any(x => x.Equals("--settings", StringComparison.OrdinalIgnoreCase));
         if (settingsOnly) Dispatcher.BeginInvoke(ShowSettings);
@@ -268,8 +270,6 @@ public partial class App : Application
 
     public static void ScheduleFactoryReset()
     {
-        Directory.CreateDirectory(DataRoot);
-        File.WriteAllText(Path.Combine(DataRoot, "factory-reset.pending"), "1");
         var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "SideDockWhiteboard.exe");
         Process.Start(new ProcessStartInfo("cmd.exe",
             $"/c ping 127.0.0.1 -n 2 >nul & start \"\" \"{exe}\" --after-reset")

@@ -53,19 +53,12 @@ public static class InstallerCore
     {
         get
         {
-            try
-            {
-                using var z = new ZipArchive(Resource("payload.zip"), ZipArchiveMode.Read);
-                var e = z.GetEntry("version.txt");
-                if (e != null)
-                {
-                    using var r = new StreamReader(e.Open());
-                    string v = r.ReadToEnd().Trim();
-                    if (v.Length > 0 && v.Length < 40) return v;
-                }
-            }
-            catch { }
-            return "1.0.0";
+            using var z = new ZipArchive(Resource("payload.zip"), ZipArchiveMode.Read);
+            var e = z.GetEntry("version.txt") ?? throw new InvalidOperationException("安装包不完整：payload.zip 缺少 version.txt。");
+            using var r = new StreamReader(e.Open());
+            string v = r.ReadToEnd().Trim();
+            if (v.Length == 0 || v.Length >= 40) throw new InvalidOperationException("安装包 version.txt 内容无效。");
+            return v;
         }
     }
 
@@ -80,6 +73,13 @@ public static class InstallerCore
         if (full.Length > 180) return "安装路径太长了，请换一个短一些的文件夹。";
         string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         if (full.StartsWith(win + "\\", StringComparison.OrdinalIgnoreCase)) return "不能安装到 Windows 系统目录。";
+        // 避免把已有用户数据的目录（例如白板数据目录）当成程序目录整体替换掉。
+        if (Directory.Exists(full) && !IsInstalled(full))
+        {
+            bool nonEmpty = false;
+            try { nonEmpty = Directory.EnumerateFileSystemEntries(full).Any(); } catch { }
+            if (nonEmpty) return "这个文件夹里已经有其他文件；为避免覆盖你的数据，请新建一个空文件夹。";
+        }
         return "";
     }
 
@@ -180,7 +180,8 @@ public static class InstallerCore
         Report(progress, 95, "正在创建快捷方式与卸载信息…");
         Directory.CreateDirectory(dir);
         RegisterUninstall(dir);
-        RegisterLanAssociation(exe);
+        // 静默升级时保留用户是否启用 .lan 关联的选择；只有当前仍关联时才刷新路径。
+        if (!preserveIntegration || IsLanAssociated()) RegisterLanAssociation(exe);
         CreateStartMenuShortcut(dir);
         bool alreadyDesktop = File.Exists(DesktopShortcut);
         bool alreadyAuto = IsAutoStartEnabled(exe);
@@ -273,30 +274,42 @@ public static class InstallerCore
 
     static void StopRunning(string dir)
     {
+        string dirPrefix = dir.TrimEnd('\\') + "\\";
         for (int pass = 0; pass < 3; pass++)
         {
             try
             {
-                foreach (var p in Process.GetProcessesByName("SideDockWhiteboard"))
-                {
-                    try { Log("关闭运行中的独立白板 PID=" + p.Id); p.Kill(); p.WaitForExit(3000); } catch { }
-                }
-            }
-            catch { }
-            try
-            {
-                using var s = new ManagementObjectSearcher("SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name='msedgewebview2.exe'");
+                using var s = new ManagementObjectSearcher(
+                    "SELECT ProcessId,Name,ExecutablePath,CommandLine FROM Win32_Process WHERE Name='SideDockWhiteboard.exe' OR Name='msedgewebview2.exe'");
                 foreach (ManagementObject o in s.Get())
                 {
                     try
                     {
+                        string name = Convert.ToString(o["Name"]) ?? "";
+                        string exePath = Convert.ToString(o["ExecutablePath"]) ?? "";
                         string cmd = Convert.ToString(o["CommandLine"]) ?? "";
-                        if (cmd.IndexOf("SideDockWhiteboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            cmd.IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0)
+                        bool match;
+                        if (name.Equals("SideDockWhiteboard.exe", StringComparison.OrdinalIgnoreCase))
                         {
-                            int pid = Convert.ToInt32(o["ProcessId"]);
-                            try { Process.GetProcessById(pid).Kill(); } catch { }
+                            match = exePath.Length > 0
+                                ? exePath.StartsWith(dirPrefix, StringComparison.OrdinalIgnoreCase)
+                                : cmd.IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0;
                         }
+                        else
+                        {
+                            match = cmd.IndexOf("SideDockWhiteboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    cmd.IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0;
+                        }
+                        if (!match) continue;
+                        int pid = Convert.ToInt32(o["ProcessId"]);
+                        Log("关闭运行中的独立白板相关进程 " + name + " PID=" + pid);
+                        try
+                        {
+                            using var p = Process.GetProcessById(pid);
+                            p.Kill();
+                            p.WaitForExit(3000);
+                        }
+                        catch { }
                     }
                     catch { }
                 }
@@ -323,6 +336,16 @@ public static class InstallerCore
             try { k.SetValue("EstimatedSize", (int)Math.Min(int.MaxValue, DirSize(new DirectoryInfo(dir)) / 1024), RegistryValueKind.DWord); } catch { }
         }
         catch (Exception ex) { Log("注册卸载信息失败：" + ex.Message); }
+    }
+
+    static bool IsLanAssociated()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\.lan");
+            return string.Equals(k?.GetValue("") as string, LanProgId, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
     }
 
     static void RegisterLanAssociation(string exe)
@@ -449,7 +472,9 @@ public static class InstallerCore
         string Value(string flag)
         {
             int i = Array.FindIndex(args, a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
-            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+            if (i < 0) return null;
+            if (i + 1 >= args.Length) throw new InvalidOperationException(flag + " 缺少参数值。");
+            return args[i + 1];
         }
         bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
         string dir = Value("--dir") ?? DefaultDir;
