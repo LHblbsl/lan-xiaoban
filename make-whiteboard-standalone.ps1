@@ -50,11 +50,6 @@ $moduleReadme = "蓝小板独立白板 · 模块扩展目录`r`n`r`n为后续「
 [IO.File]::WriteAllText((Join-Path $modulesDir "README.txt"), $moduleReadme, $utf8)
 
 Step "3/5 生成白板专属 payload.zip"
-$files = Get-ChildItem -LiteralPath $app -Recurse -File | ForEach-Object {
-    [ordered]@{ path = $_.FullName.Substring($app.Length + 1).Replace('\','/'); size = $_.Length; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
-}
-$manifest = [ordered]@{ product = "SideDockWhiteboard"; version = $Version; generatedAt = (Get-Date).ToString("o"); files = $files }
-[IO.File]::WriteAllText((Join-Path $app "install-manifest.json"), ($manifest | ConvertTo-Json -Depth 5), $utf8)
 $payload = Join-Path $setupProj "payload.zip"
 if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem

@@ -2,7 +2,13 @@
 
 蓝小板生态的独立白板：一个只做白板的独立 WPF 程序，与正式蓝小板数据、设置、开机自启动、更新通道完全隔离。支持**绿色免安装版**和独立安装版。
 
-## 在线体验（腾讯云静态托管）`n`n浏览器直接打开，不需要安装：[lan-xiaoban 在线体验](https://late-possum-d6g74tum9310c6cd3-1338053065.tcloudbaseapp.com/lan-xiaoban/)`n`n在线版基于白板内置网页，数据保存在浏览器本地；截图/录音反馈、社区、开机自启、.lan 关联等由桌面版提供。`n`n## 下载
+## 在线体验（腾讯云静态托管）
+
+浏览器直接打开，不需要安装：[lan-xiaoban 在线体验](https://late-possum-d6g74tum9310c6cd3-1338053065.tcloudbaseapp.com/lan-xiaoban/)
+
+在线版基于白板内置网页，数据保存在浏览器本地；截图/录音反馈、社区、开机自启、.lan 关联等由桌面版提供。
+
+## 下载
 
 到 [Releases](https://github.com/LHblbsl/lan-xiaoban/releases/latest) 下载：
 
@@ -47,7 +53,7 @@ VoiceAssistant/
   lan-xiaoban/                      # 本仓库
 ```
 
-在 Windows PowerShell 5.1/7 执行（需 .NET SDK 9；建议 PowerShell 5.1 能正常读取带 BOM 的脚本）：
+在 Windows PowerShell 5.1/7 执行（需 .NET SDK 8；安装器目标为 .NET Framework 4.8；建议 PowerShell 5.1 能正常读取带 BOM 的脚本）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\make-whiteboard-standalone.ps1 -Version 1.0.3
@@ -64,7 +70,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\make-whiteboard-standalone
 已部署的独立功能区（与正式蓝小板的表完全分开）：
 
 - 公网接口：`https://late-possum-d6g74tum9310c6cd3-1338053065.ap-shanghai.app.tcloudbase.com/whiteboard`
-- 数据表：`wb_devices, wb_feedback, wb_feedback_media, wb_replies, wb_chat_messages, wb_announcements, wb_settings, wb_releases, wb_rate` + `wb_take_rate` 函数。
+- 数据表：`wb_devices, wb_feedback, wb_feedback_media, wb_replies, wb_chat_messages, wb_announcements, wb_settings, wb_releases, wb_rate` + `wb_take_rate` / `wb_take_rate_many` 限流函数（改动 schema 后需重新执行 `whiteboard-cloud/schema.sql`）。
 - **管理员口令不在仓库、不在客户端、不在发布包中**。部署时由云函数环境变量 `WB_ADMIN_TOKEN` 注入；`WB_CLIENT_TOKEN` 是客户端公开口令，只能调用用户动作，不能调用任何 `admin.*`。
 - 部署前请阅读 `whiteboard-cloud/env.example.txt` 与 `docs/交付与云端说明.md`，不要把真实密钥提交到仓库。
 
