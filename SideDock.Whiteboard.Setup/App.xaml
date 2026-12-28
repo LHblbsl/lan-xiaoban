@@ -1,7 +1,7 @@
 <Application x:Class="SideDock.Whiteboard.Setup.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" ShutdownMode="OnMainWindowClose">
   <Application.Resources>
-    <SolidColorBrush x:Key="Bg" Color="#F8F9FC"/><SolidColorBrush x:Key="Ink" Color="#172033"/>
+    <SolidColorBrush x:Key="Ink" Color="#172033"/>
     <SolidColorBrush x:Key="Muted" Color="#6C7689"/><SolidColorBrush x:Key="Line" Color="#E3E8F0"/>
     <SolidColorBrush x:Key="Accent" Color="#EC6A38"/><SolidColorBrush x:Key="AccentDark" Color="#D95625"/>
     <Style TargetType="Button">
