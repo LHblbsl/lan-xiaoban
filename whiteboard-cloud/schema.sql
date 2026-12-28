@@ -126,5 +126,42 @@ end;
 $$;
 revoke all on function wb_take_rate(text, text, int) from public;
 
+-- 多桶原子限流：按顺序占用全部桶，任一桶超限时整个子事务回滚，避免部分扣额度或并发超发。
+create or replace function wb_take_rate_many(p_keys text[], p_wins text[], p_limits int[])
+returns boolean
+language plpgsql
+security definer
+as $$
+declare
+  v_len int;
+  v_i int;
+  v_n int;
+begin
+  v_len := coalesce(array_length(p_keys, 1), 0);
+  if v_len = 0
+     or v_len <> coalesce(array_length(p_wins, 1), 0)
+     or v_len <> coalesce(array_length(p_limits, 1), 0) then
+    return false;
+  end if;
+  for v_i in 1..v_len loop
+    if p_limits[v_i] is null or p_limits[v_i] < 1 then
+      raise exception 'rate_limited';
+    end if;
+    insert into wb_rate(k, win, n) values (p_keys[v_i], p_wins[v_i], 1)
+    on conflict (k, win) do update set n = wb_rate.n + 1
+      where wb_rate.n < p_limits[v_i]
+    returning n into v_n;
+    if not found or v_n > p_limits[v_i] then
+      raise exception 'rate_limited';
+    end if;
+  end loop;
+  return true;
+exception
+  when others then
+    return false;
+end;
+$$;
+revoke all on function wb_take_rate_many(text[], text[], int[]) from public;
+
 -- 注意：不修改原有 feedback / replies / devices / quota / announcements 表。
 -- 建议在 CloudBase 数据库访问策略里让 wb_* 只通过云函数的服务端 API Key 访问。
